@@ -1,36 +1,16 @@
 /**
- * practice.js — tutor（Teach Hybrid v9）学习者页面交互（无依赖）
+ * practice.js — Tutor v10 学习者页面交互（零依赖、离线 file:// 可用）
  *
- * 支持的标记：
- *  1. 预测选择题（一次作答，刷新后保留）
- *     <div class="predict" data-answer="1" data-ok="…" data-no="…" data-task="0008-P1">
- *       <button type="button" data-choice="0">…</button> …
- *       <div class="feedback"></div>
- *     </div>
- *  2. 语义校验（需要 window.TeachChecks[scenario](text) 或 window.SqlMini.run(scenario, text)，
- *     返回 {ok, message, rows?|output?}）
- *     <div class="semantic-check" data-scenario="preserve-depts">
- *       <textarea></textarea> <button type="button" data-run>运行</button>
- *       <pre class="result-view"></pre> <div class="feedback"></div>
- *     </div>
- *  3. 自由作答（只保存，不判分；贴回对话由 Agent 判）
- *     <div class="free"><textarea></textarea><button type="button" data-save>保存</button><div class="feedback"></div></div>
- *  4. 可变题库（需要 window.TeachDrills[name] = function (rng) { return {prompt, choices, answer, explain}; }
- *     answer 为选项下标或选项文本；rng() 返回 [0,1) 随机数）
- *     <div class="drill" data-drill="leftmost-prefix" data-target="5"></div>
- *  5. 答案揭示追踪（打开即记 revealed，证据按 answer_exposed 处理）
- *     <details class="answer" data-task="0008-P3"><summary>看答案</summary>…</details>
- *  6. 导出 / 重置
- *     <div class="export-bar">
- *       <button type="button" data-export-answers>导出作答</button>
- *       <button type="button" data-reset-answers>清空本页作答</button>
- *       <div class="feedback"></div>
- *     </div>
- *     <pre class="export-out"></pre>
+ * 支持的组件：
+ *  1. .predict          预测选择题（单选锁定，刷新保留）
+ *  2. .cloze            Tier 2 关键行补全（<input data-blank="0" data-accept="A|B">）
+ *  3. .semantic-check   语义校验（TeachChecks[scenario] / SqlMini.run）
+ *  4. .free             自由作答（本地保存，贴回对话由 Agent 判）
+ *  5. .drill            可变题库（window.TeachDrills[name]）
+ *  6. details.answer    答案揭示追踪（打开即记 revealed）
+ *  7. .export-bar       导出 JSON / 清空本页作答
  *
- * task_id 来源：元素 data-task → 所在 <section> 内 .label code 文本 → untitled-N。
- * 所有作答存 localStorage['teach-answers:' + location.pathname]，刷新后保留。
- * 导出为 JSON 数组：[{task_id, kind, answer, correct, attempts, revealed, at, detail?}]。
+ * 导出格式：[{task_id, kind, answer, correct, attempts, revealed, at, detail?}]
  */
 (function () {
   'use strict';
@@ -41,7 +21,8 @@
 
   function load() {
     try {
-      return JSON.parse(localStorage.getItem(KEY) || '{}') || {};
+      var parsed = JSON.parse(localStorage.getItem(KEY) || '{}');
+      return parsed && typeof parsed === 'object' ? parsed : {};
     } catch (e) {
       return {};
     }
@@ -57,7 +38,12 @@
 
   function hhmm(iso) {
     var d = iso ? new Date(iso) : new Date();
-    return d.toTimeString().slice(0, 5);
+    if (isNaN(d.getTime())) {
+      return '--:--';
+    }
+    var h = String(d.getHours()).padStart(2, '0');
+    var m = String(d.getMinutes()).padStart(2, '0');
+    return h + ':' + m;
   }
 
   function taskIdOf(el) {
@@ -88,6 +74,10 @@
       revealed: false,
       at: null
     };
+    // Upgrade placeholder 'answer' kind when an interactive widget saves, preserving revealed
+    if (kind && kind !== 'answer' && (!r.kind || r.kind === 'answer')) {
+      r.kind = kind;
+    }
     Object.keys(patch).forEach(function (k) {
       r[k] = patch[k];
     });
@@ -163,7 +153,119 @@
     }
   }
 
-  /* 2. semantic-check ----------------------------------------------------- */
+  /* 2. cloze (Tier 2 key-line fill-in-the-blank) -------------------------- */
+  function normalizeBlank(str, caseSensitive) {
+    var collapsed = String(str || '').trim().replace(/\s+/g, ' ');
+    return caseSensitive ? collapsed : collapsed.toLowerCase();
+  }
+
+  function matchBlank(input, boxCaseSensitive) {
+    var caseSensitive = boxCaseSensitive || input.hasAttribute('data-case-sensitive');
+    var regexAttr = input.getAttribute('data-regex');
+    var acceptAttr = input.getAttribute('data-accept');
+    var val = normalizeBlank(input.value, caseSensitive);
+
+    if (regexAttr) {
+      try {
+        var re = new RegExp(regexAttr, caseSensitive ? '' : 'i');
+        return { graded: true, ok: re.test(String(input.value || '').trim()) };
+      } catch (e) {
+        return { graded: false, ok: null };
+      }
+    }
+    if (acceptAttr !== null) {
+      var alts = acceptAttr
+        .split('|')
+        .map(function (s) {
+          return normalizeBlank(s, caseSensitive);
+        })
+        .filter(function (s) {
+          return s.length > 0;
+        });
+      if (alts.length > 0) {
+        return { graded: true, ok: alts.indexOf(val) !== -1 };
+      }
+    }
+    return { graded: false, ok: null };
+  }
+
+  function initCloze(box) {
+    var id = taskIdOf(box);
+    var inputs = Array.prototype.slice.call(box.querySelectorAll('input[data-blank]'));
+    var btn = box.querySelector('button[data-check]');
+    if (!inputs.length) {
+      return;
+    }
+    var boxCaseSensitive = box.hasAttribute('data-case-sensitive');
+
+    function evaluate(fromStore) {
+      var values = [];
+      var graded = 0;
+      var passed = 0;
+
+      inputs.forEach(function (inp) {
+        values.push(inp.value);
+        inp.classList.remove('blank-ok', 'blank-bad');
+        var res = matchBlank(inp, boxCaseSensitive);
+        if (res.graded) {
+          graded += 1;
+          if (res.ok) {
+            passed += 1;
+            inp.classList.add('blank-ok');
+          } else {
+            inp.classList.add('blank-bad');
+          }
+        }
+      });
+
+      var overall = graded > 0 ? passed === graded : null;
+      if (graded === 0) {
+        setFeedback(box, null, '已保存（' + inputs.length + ' 处空位），计分以对话为准。');
+      } else if (overall) {
+        setFeedback(box, true, box.getAttribute('data-ok') || ('全部通过（' + passed + '/' + graded + '）。'));
+      } else {
+        setFeedback(
+          box,
+          false,
+          box.getAttribute('data-no') || ('通过 ' + passed + '/' + graded + '，标红空位可修改后重试。')
+        );
+      }
+
+      if (!fromStore) {
+        record(id, 'cloze', {
+          answer: values,
+          correct: overall,
+          attempts: attemptsOf(id) + 1
+        });
+      }
+    }
+
+    if (btn) {
+      btn.addEventListener('click', function () {
+        evaluate(false);
+      });
+    }
+    inputs.forEach(function (inp) {
+      inp.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          evaluate(false);
+        }
+      });
+    });
+
+    var saved = store[id];
+    if (saved && saved.kind === 'cloze' && Array.isArray(saved.answer)) {
+      inputs.forEach(function (inp, i) {
+        if (typeof saved.answer[i] === 'string') {
+          inp.value = saved.answer[i];
+        }
+      });
+      evaluate(true);
+    }
+  }
+
+  /* 3. semantic-check ----------------------------------------------------- */
   function runCheck(scenario, text) {
     if (window.TeachChecks && typeof window.TeachChecks[scenario] === 'function') {
       return window.TeachChecks[scenario](text);
@@ -188,9 +290,25 @@
       ta.value = saved.answer;
     }
     btn.addEventListener('click', function () {
-      var result = runCheck(scenario, ta.value);
+      var result = null;
+      try {
+        result = runCheck(scenario, ta.value);
+      } catch (err) {
+        var msg = err && err.message ? err.message : String(err);
+        if (out) {
+          out.textContent = msg;
+        }
+        setFeedback(box, false, '校验器执行出错，作答已保存：' + msg);
+        record(id, 'semantic', { answer: ta.value, correct: null, attempts: attemptsOf(id) + 1 });
+        return;
+      }
       if (!result) {
-        setFeedback(box, null, '本页没有加载校验器；把内容贴回对话由 Agent 判。');
+        var savedRec = record(id, 'semantic', {
+          answer: ta.value,
+          correct: null,
+          attempts: attemptsOf(id) + 1
+        });
+        setFeedback(box, null, '已保存 ' + hhmm(savedRec.at) + '；本页未加载校验器，贴回对话由 Agent 判。');
         return;
       }
       if (out) {
@@ -205,7 +323,7 @@
     });
   }
 
-  /* 3. free --------------------------------------------------------------- */
+  /* 4. free --------------------------------------------------------------- */
   function initFree(box) {
     var id = taskIdOf(box);
     var ta = box.querySelector('textarea');
@@ -224,7 +342,7 @@
     });
   }
 
-  /* 4. drill -------------------------------------------------------------- */
+  /* 5. drill -------------------------------------------------------------- */
   function mulberry32(seed) {
     return function () {
       seed = (seed + 0x6d2b79f5) | 0;
@@ -240,7 +358,10 @@
     var target = parseInt(box.getAttribute('data-target'), 10) || 5;
     var gen = window.TeachDrills && window.TeachDrills[name];
     if (typeof gen !== 'function') {
-      box.textContent = 'practice.js: 没有找到题库 window.TeachDrills["' + name + '"]';
+      // Preserve any static fallback content inside .drill
+      var note = pick(box, '.feedback', 'div');
+      note.className = 'feedback note';
+      note.textContent = '未加载题库 window.TeachDrills["' + (name || '') + '"]。';
       return;
     }
     var rng = mulberry32((Date.now() ^ (id.length * 2654435761)) >>> 0);
@@ -293,7 +414,7 @@
     function nextQuestion() {
       current = gen(rng);
       prompt.textContent = current.prompt;
-      choices.innerHTML = '';
+      choices.textContent = '';
       current.choices.forEach(function (c, i) {
         var b = document.createElement('button');
         b.type = 'button';
@@ -313,7 +434,7 @@
     nextQuestion();
   }
 
-  /* 5. details.answer ----------------------------------------------------- */
+  /* 6. details.answer ----------------------------------------------------- */
   function initAnswer(det) {
     var id = taskIdOf(det);
     if (store[id] && store[id].revealed) {
@@ -328,7 +449,7 @@
     });
   }
 
-  /* 6. export / reset ----------------------------------------------------- */
+  /* 7. export / reset (with file:// execCommand clipboard fallback) ------- */
   function exportAnswers() {
     var list = Object.keys(store).sort().map(function (k) {
       return store[k];
@@ -341,21 +462,50 @@
     return json;
   }
 
+  function legacyCopy(text) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-9999px';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return !!ok;
+    } catch (e) {
+      return false;
+    }
+  }
+
   function initExport(btn) {
     var bar = btn.closest('.export-bar') || btn.parentNode;
     btn.addEventListener('click', function () {
       var json = exportAnswers();
+      var hasOut = !!document.querySelector('.export-out');
+      var manualMsg = hasOut
+        ? '已生成，请从下方复制。'
+        : '无法自动复制，请在控制台运行 TeachPractice.export() 获取。';
+
+      function fallbackCopy() {
+        if (legacyCopy(json)) {
+          setFeedback(bar, null, '已复制到剪贴板，贴回对话即可。');
+        } else {
+          setFeedback(bar, null, manualMsg);
+        }
+      }
+
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(json).then(
           function () {
             setFeedback(bar, null, '已复制到剪贴板，贴回对话即可。');
           },
-          function () {
-            setFeedback(bar, null, '已生成，请从下方复制。');
-          }
+          fallbackCopy
         );
       } else {
-        setFeedback(bar, null, '已生成，请从下方复制。');
+        fallbackCopy();
       }
     });
   }
@@ -366,7 +516,11 @@
         return;
       }
       store = {};
-      persist();
+      try {
+        localStorage.removeItem(KEY);
+      } catch (e) {
+        /* 隐私模式等：忽略 */
+      }
       location.reload();
     });
   }
@@ -374,6 +528,7 @@
   /* init ------------------------------------------------------------------ */
   function init() {
     document.querySelectorAll('.predict').forEach(initPredict);
+    document.querySelectorAll('.cloze').forEach(initCloze);
     document.querySelectorAll('.semantic-check').forEach(initSemantic);
     document.querySelectorAll('.free').forEach(initFree);
     document.querySelectorAll('.drill').forEach(initDrill);

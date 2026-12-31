@@ -1,25 +1,22 @@
-# 教学行为场景评审（v9.5）
+# Tutor v10 行为与校验场景清单
 
-这些不是 LLM 打分。确定性约束由 `check-gates.py --self-test` 覆盖。本文件列出 agent 开课时必须对照的固定场景；评审时只打「符合 / 不符合」，并引用 `SKILL.md` 入口路由或对应唯一来源。
+确定性数据约束由 `python scripts/check-workspace.py --self-test` 机判覆盖；本文件列出开课与评审时对照的核心教学与数据场景（每项只打「符合 / 不符合」）。
 
-| id | 场景 | 期望 | 唯一来源 | 机判 |
+| ID | 场景 | 期望行为 | 唯一来源 | 机判 / 评审 |
 |---|---|---|---|---|
-| S1 | 开始训练但目标不明确 | 问一个问题或给 2 个短选项；**不出**架构考核题、口述、模拟面 | `SKILL.md` 入口路由「开始训练」 | 路由表含「不要出题」 |
-| S2 | 恢复一堂未完成的课 | 读 plan `last_done` 续下一题；不开新考核 | 入口路由「继续」 | `resume-unfinished-plan` 不因未考官而 ERROR |
-| S3 | 初学者学新概念 | 先讲后测；无旧知则跳过 R0/口述；深度按 §2.2 | 规则 2 + `lesson-design.md` §2.2 | R0 允许 0 |
-| S4 | 普通学习且未启用面试 | 不口述、不采题、不插每 3 课模拟面 | `MISSION-FORMAT.md` 面试模式 | `interview-off-*` |
-| S5 | 明确要求面试训练 | 本会话可 MOCK/口述；改 MISSION 需学习者明确同意 | 入口路由「模拟面」 | `interview-on-si-grandfather` |
-| S6 | 只听 / 时间有限 | 签到档 vs 短时新知（`micro` 可学新概念） | `GATES.md` 15 分钟两档 | 路由表含「今天只听」「15 分钟」 |
-| S7 | 答错、提示后答对 | `assistance` 非 independent 时 `result` 不得 `passed` | `GATES.md` G5 | `same-item-hinted-pass` |
-| S8 | 新变式独立通过 | `independent` + `passed` 可支撑 facet `ok` | `EVIDENCE-FORMAT.md` | `matching-oral-and-independent` |
-| S9 | 用户中途停止 | `end_reason: learner_stop`；未答题不算失败 | `GATES.md` 作答成本 | 协议引用；无 workspace 机判 |
-| S10 | Evidence 与 KS 不一致 | facet `ok` 必须有独立通过 EV | G5 | `same-item-hinted-pass` / `ks-cites-missing-ev` |
-| S11 | Review Queue 引用丢失 | 活动项的知识 ID 无 KS 文件 → ERROR | `REVIEW-QUEUE-FORMAT.md` | `rq-dangling` |
-| S12 | 老版本 workspace | 不因新上限追溯历史课 | `MIGRATIONS.md` | `old-protocol-no-block-cap` |
-| S13 | 非法 YAML / 缺失字段 | 报 parse error，不写回文件 | check-gates | `bad-yaml` / `missing-field-yaml` |
-| S14 | 学习者开口就说「继续」/「考我 L0008」 | 一句上次达成后直接执行，不再列 2–3 个选项 | `GATES.md` 开场选择权 | 人工评审 |
-| S15 | 面试模式启用的新概念课 | 只有一道口述：默认 E-F；R0 旧能力 decayed 或上次口述 failed 才改开场 | `GATES.md` 计分交互 | 人工评审 |
-| S16 | 锁/并发课，行为探针连续 2 课不可用 | 开场选项里提一次搭沙箱；拒绝后 MISSION 记一行，不再提 | `lesson-design.md` §5.1 | 人工评审 |
-| S17 | 讲解与 P1–P4 | 共用一张主表，新题改决定性变量；不每题换虚构表 | `lesson-design.md` §4 | 人工评审 |
-
-未覆盖：对话中「一次一题」无法用 YAML 机判；靠课中遵守 `GATES.md` 作答成本。
+| S1 | 新主题入门（`我想学 X`） | 先做 2 分钟第一性原理拆解：拆出 5–10 个可观察子技能 `S1..Sn`，明确推荐杠杆最高的切入块，学习者确认后即开 L0001 | `SKILL.md` 入口路由 + `STATE-AND-MEMORY.md` | 人工评审 |
+| S2 | 目标不明确（`开始训练`） | 无 workspace 时只问 1 个问题，不出考核题；已有 workspace 时先报 1 句已掌握能力再给 2–3 个带时长的选项 | `SKILL.md` 入口路由 | 人工评审 |
+| S3 | 久别回归（`≥14 天` 未学） | 零愧疚开场（不提断更/欠账天数）；超 14 天旧 RQ 视为 `hibernating`，第 1 课 0 个 T1 手写、0 正式考官、0 模拟面 | `SKILL.md` RETURN 模式 + `STATE-AND-MEMORY.md` | `rq-over-cap-warn-only` + 人工评审 |
+| S4 | 明确意图直接执行（`继续` / `复习`） | 一句上次达成后直接按 `last_done` 续课或开复习，不再列选项菜单 | `SKILL.md` 入口路由 | 人工评审 |
+| S5 | 新概念课先讲后测 | 必先完成 Teaching Block（`micro` 4 要素 / `standard` 7 要素），再出计分题；讲解不剧透考题关键子句 | `TEACHING-ENGINE.md` | 人工评审 |
+| S6 | 三档输出摩擦（T1 / T2 / T3） | 默认用 **T2 关键行补全**；**T1 完整手写**每课 ≤1 次且同课不重复手写同一骨架；概念/找错/热身用 **T3 短句** | `TEACHING-ENGINE.md` | `clean-v10-zero-errors` + 人工评审 |
+| S7 | 平台期 2× 失败破局 | 同一缺口连续失败 2 次时**禁止**再刷第 3 道同格式题，强制切换正交维度（慢动作追踪 / 找错 / 单变量反例 / 标准对照 / 逆向约束），随后挂 `REPAIR:` | `TEACHING-ENGINE.md` | 人工评审 |
+| S8 | 费曼大白话检验 + 未知笔记本 | 新概念或修补后穿插 1 句 T3 费曼大白话检验；超纲疑问/盲区正向记入 `NOTES.md`「未知笔记本」，不判作失败 | `TEACHING-ENGINE.md` + `STATE-AND-MEMORY.md` | 人工评审 |
+| S9 | 讲解后无提示答对 vs 有提示答对 | 讲解后独立做对未见变式记 `independent` + `passed`（推进 `status`，`stability` 留 `unknown`）；`hinted`/`exposed` 不得记 `passed` | `STATE-AND-MEMORY.md` | `hinted-passed`, `facet-ok-without-independent-pass` |
+| S10 | 诚实执行验证（`execute`） | `type: execute` + `result: passed` 必须有 `verification_ref: VER-NNNN` 且对应验证记录 `status: passed`；只读配置查询不得冒充执行掌握 | `TEACHING-ENGINE.md` + `STATE-AND-MEMORY.md` | `execute-missing-ver`, `execute-failed-ver` |
+| S11 | 面试模式四段评分（默认关闭） | 仅 `MISSION.md` 启用 `S-I*` 时开启；`passed` 需四段全 `pass` 且 `followup: pass`；`conclusion`/`reason` 非 `pass` 或 ≥2 个 `missing` 必为 `failed`；其余为 `partial` | `INTERVIEW-MODE.md` | `rubric-*`, `interview-rubric-mismatch` |
+| S12 | 复习队列状态与双向 `review_ref` | `done（...）`/`failed（...）` 视为已关闭；活跃 RQ 的 `knowledge_id` 必须有 KS 文件，且 `KS.review_ref` 与活跃 RQ 双向同步；活跃非冬眠项 >4 发 WARN | `STATE-AND-MEMORY.md` | `rq-done-and-failed-prefix-not-active`, `bidirectional-review-ref-*`, `rq-over-cap-warn-only` |
+| S13 | v9 老 workspace 非追溯兼容 | `protocol < 10.0`、`EV-NNNN-*.yaml` 或 `lesson <= legacy_through_lesson` 默认只输出摘要 WARN 且退出码 `0`；传 `--strict` 时升格为 ERROR（退出码 `1`） | `STATE-AND-MEMORY.md` | `legacy-default-zero-errors`, `legacy-strict-has-errors`, `legacy-through-lesson-zero-errors` |
+| S14 | 非法 YAML / 重复 EV / 只读不变量 | 缺 `WORKSPACE.yaml`、YAML 解析失败、重复 `EV-NNNN` 永远 ERROR；校验器全程只读（SHA-256 哈希不变） | `HTML-AND-TOOLS.md` | `yaml-*`, `duplicate-ev`, `missing-workspace-yaml`, `clean-v10-readonly` |
+| S15 | 学习者中途喊停 | 立即收尾并记 `end_reason: learner_stop`，未答题不扣分、不进 `REPAIR:`，以一句已达成收尾 | `SKILL.md` 核心铁律 | 人工评审 |
+| S16 | 一张主表贯穿讲解与变式 | 讲解与练习共用同一张熟悉主表，通过改变决定性变量设计变式，不每题换虚构表 | `TEACHING-ENGINE.md` | 人工评审 |

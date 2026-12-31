@@ -1,108 +1,125 @@
-# Tutor — Teach Hybrid v9.5（中文版）
+# Tutor v10.0 — Adaptive Stateful AI Private Tutor
 
-调用：`/tutor <想学什么 | 继续 | 开始训练 | 考我 L0008 | 复习 | 摸底 | 模拟面 | 今天只听 | 15 分钟>`
+> **以学习证据驱动教学，而非按大纲放课件。**
+> *An evidence-driven, zero-dependency stateful tutoring skill for Cursor, Claude Code, Codex CLI, and Antigravity.*
 
-## 安装到任何 agent
+[![Version](https://img.shields.io/badge/version-v10.0.0-1c1917?style=flat-square)](CHANGELOG.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2f6f4f?style=flat-square)](LICENSE)
+[![Zero Dependencies](https://img.shields.io/badge/dependencies-zero-3b6998?style=flat-square)](#工作区校验器)
+[![Agents](https://img.shields.io/badge/agents-Cursor%20%C2%B7%20Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Antigravity-6b4c9a?style=flat-square)](#30-秒快速开始)
 
-skill 就是这个目录，没有运行时依赖（机判脚本可选，需要 Python 3）。不同 agent 扫描的目录不同，用脚本把本目录**链接**过去，一份源码所有 agent 共用：
+---
 
-```text
-Windows        powershell -ExecutionPolicy Bypass -File scripts/install.ps1   [-Cursor] [-Project <项目路径>] [-Uninstall]
-macOS / Linux  bash scripts/install.sh                                         [--cursor] [--project DIR] [--uninstall]
+**掌握 = 模式组块（Pattern Chunking）；熟悉 ≠ 掌握，识别 ≠ 提取。**
+
+Tutor 是一个跨 Agent、纯 Markdown + YAML 的有状态自适应教学引擎。它把学习者的每一次作答、误解、实操输出与衰减轨迹沉淀在本地 `learning/<topic>/` 工作区中——**用你的真实学习证据动态改变下一节课**，而不是机械播放大纲。
+
+## 30 秒快速开始
+
+### 1. 一键安装（零依赖软链，一份源码所有 Agent 共用）
+
+```powershell
+# Windows (PowerShell)
+powershell -ExecutionPolicy Bypass -File scripts/install.ps1 -All
+# 常用选项: [-Cursor] [-Antigravity] [-Project <项目路径>] [-Check] [-DryRun] [-Uninstall]
 ```
 
-默认链接到 `~/.agents/skills/tutor`（Cursor、Codex 及读 `.agents/skills` 的 agent）、`~/.claude/skills/tutor`（Claude Code）、`~/.codex/skills/tutor`（Codex CLI）。`-Project` 再加到项目级 `.agents/skills` 与 `.claude/skills`。卸载只删链接，不碰真实目录。
-
-- 调用：`/tutor 继续`；没有斜杠命令的 agent 说「用 tutor skill，继续」。
-- agent 没列出这个 skill（目录没被扫描）：把路径直接给它——「读 `<skill 路径>/SKILL.md`，按 RUNBOOK 开课，workspace 在 `<项目>/learning/<topic>`」。skill 只是 markdown，能读文件就能用。
-- workspace 默认在当前目录 `learning/<topic>/`；跨目录时设环境变量 `TUTOR_WORKSPACE`，或在对话里说路径。
-- `disable-model-invocation: true`：只能由你调用，agent 不会在无关对话里自动套用它。
-
-有状态教学系统。核心承诺：**学习者的证据改变后续教学**，而不是按大纲放课件。
-
-v9.1 的一句话：**先讲明白，再练到会，最后考到稳；用真实面试题检验，用旧知识螺旋巩固。**
-
-脉络：
-- Matt Pocock：持久 workspace、使命、ZPD、可信资源、学习记录、reference。
-- YJango：例子驱动建模、对比、反馈、分解、迁移。
-- 学习科学：提取练习、间隔、交错、提取流畅度 ≠ 存储强度。
-- v9.1 补上：讲解块（先讲后测）、真实面试题管线、旧知识螺旋复用、五道门。
-
-## 怎么开始
-
-```text
-新主题    /tutor 我想系统学 Redis                   → 建 workspace，先写 MISSION；面试模式默认关
-面试目标  /tutor 我想系统学 Redis，目标是面试       → 同上，并按 MISSION-FORMAT 启用面试模式
-继续      /tutor 继续                               → 恢复未完成课；开场给选项
-开始训练  /tutor 开始训练                           → 无主题：问「学什么」或给选项，不出考核题
-考我      /tutor 考我 L0008                         → 本会话 Examiner；不改 MISSION
-复习      /tutor 复习                               → 不开新课，清到期项与 decayed facet
-模拟面    /tutor 模拟面                             → 本会话 MOCK；长期开启需明确改 MISSION
+```bash
+# macOS / Linux
+bash scripts/install.sh --all
+# 常用选项: [--cursor] [--antigravity] [--project DIR] [--check] [--dry-run] [--uninstall]
 ```
 
-## 文件
+默认链接至 `~/.agents/skills/tutor`、`~/.claude/skills/tutor`、`~/.codex/skills/tutor`；`--all` 额外覆盖 `~/.cursor/skills/tutor` 与 Antigravity（`~/.gemini/antigravity/skills/tutor`）。卸载仅移除指向本目录的链接，绝不误删源码或其他仓库的链接。
 
-| 文件 | 什么时候读 |
+> 不支持斜杠命令的 Agent，直接说：「读 `<skill路径>/SKILL.md`，帮我开始学 X」。workspace 默认落在当前目录 `learning/<topic>/`，也可通过环境变量 `TUTOR_WORKSPACE` 指定。
+
+### 2. 日常调用
+
+| 指令 | 发生什么 |
 |---|---|
-| `SKILL.md` | 入口路由（唯一定义）、课型、规则索引 |
-| `RUNBOOK.md` | **完整课**才读。开场、课中顺序、写入集 |
-| `GATES.md` | **五道门判据的唯一来源**；计分交互、作答成本、15 分钟两档 |
-| `scripts/check-gates.py` | 结课前只读机判。`--self-test` 含入口契约与面试启用 |
-| `scripts/scenarios.md` | 教学行为场景评审清单（不是 LLM 打分） |
-| `scripts/install.ps1` / `install.sh` | 把本目录链接进各 agent 的 skills 目录；`-Uninstall` 只删链接 |
-| `lesson-design.md` | 写课时。§2.2 教学深度（唯一来源）、矩阵、练习阶梯 |
-| `EXAMINER.md` | 课末考官。题量按深度；E-F 仅面试模式启用 |
-| `INTERVIEW-BANK-FORMAT.md` | 仅面试模式启用时读 |
-| `MEMORY-ENGINE.md` | 复习。两条通道、模拟面、螺旋复用、复习债上限 |
-| `learning-engine.md` | 学习怎么发生。证据阶梯、欠/过拟合、反馈、facet、流畅度 vs 存储、ZPD 判定 |
-| `DIAGNOSTICS.md` | 效果差时。症状 → 原因 → 处置（含「全是题没讲解」「面试讲不出」） |
-| `SEMANTIC-VERIFICATION.md` | 设计校验器与只读实跑清单 |
-| `workspace.md` | 建/改 workspace。结构、每类事实写一处、WORKSPACE.yaml、ID 前缀 |
-| `MIGRATIONS.md` | 旧版本 workspace 的迁移清单；protocol 旧时才读 |
+| `/tutor 我想学 Redis` | 建精简工作区，跑 **2 分钟第一性原理拆解**（5–10 个子技能 `S1..Sn` + 最高杠杆起点），确认后立即开课（面试模式默认关） |
+| `/tutor 继续` | 从上次未完成课的 `last_done` 直接续课，或按证据推进下一 ZPD 步 |
+| `/tutor 开始训练` | 模糊入口不考你：先赢后债开场，给 2–3 个带分钟数的选项 |
+| `/tutor 15 分钟` | 短时新知（`micro` 深度：4 元素讲解块 + 1 次独立 T2/T3 验证，无完整考官） |
+| `/tutor 今天只听` | 零负担签到（≤200 字串讲脉络 + 0–1 轻题，来了就算赢） |
+| `/tutor 复习` | 不开新课，清到期队列与 `decayed` facet（优先 T2/T3，最多 3 项） |
+| `/tutor 考我 L0003` | 单会话考官检验（不改 `MISSION.md`） |
+| `/tutor 模拟面` | 单会话 5 题限时模拟面（长期开启面试模式需写入 `MISSION.md`） |
+| *(隔 ≥14 天回来)* | **自动触发 `RETURN` 长间隔回归**：零愧疚开场、冻结旧债、10 分钟 T3 轻松热身 |
 
-模板：`MISSION-FORMAT.md` `RESOURCES-FORMAT.md` `GLOSSARY-FORMAT.md` `KNOWLEDGE-STATE-FORMAT.md` `REVIEW-QUEUE-FORMAT.md` `EVIDENCE-FORMAT.md` `LEARNING-RECORD-FORMAT.md` `INTERVIEW-BANK-FORMAT.md`
-
-资产（拷入 workspace `assets/`）：`lesson.css` 主题与小节样式；`theme.js` 亮/暗切换；`practice.js` 预测按钮、语义校验挂钩、自由作答、可变题库、答案揭示追踪、作答导出。
-
-## 核心环
+## 7 步学习飞轮（The Learning Flywheel）
 
 ```text
-入口路由（SKILL.md）分流意图
-→ 有 workspace：开场选项；无主题：问一个问题，不出考核题
-→ 定课型 + 教学深度 + 预算（15 分签到 / 15 分短时新知 / 30 / 45 / 60）
-→ 面试模式未启用：不口述、不采题、不插模拟面
-→ 新概念：先讲后测（深度档）→ 独立验证 → 按深度考官
-→ 课末一次写入 evidence / KS / RQ / LR
+[1. 第一性原理拆解] ──► [2. 讲解组块 + 60–80% 分级练习]
+        ▲                                      │
+        │                                      ▼
+[7. 工匠身份 & 零愧疚回归] ◄── [5. 间隔提取 1→3→7→30] ◄── [3. 快反馈对照 + 4. 费曼大白话 & 未知本]
+                                               │ (同缺口连错 2×)
+                                               ▼
+                                    [6. 换维破局，绝不硬刷]
 ```
 
-## 与轻量版 `/teach` 的关系
+- **先讲后测（Explain-then-Practice）**：新概念先发高质量讲解块（真实场景 → 机制因果 → 案例 A → 单变量对照 B → 边界 → 验证 → 一句话模型），再做独立验证；严禁把教学变成无讲解审讯。
+- **3 档作答摩擦校准（T1 / T2 / T3）**：以 **`T2` 关键行补全**为默认（砍掉 ~70% 机械样板打字，保留生成效应），`T1` 完整手写每课硬顶 ≤1 次，`T3` 短句/找错/费曼大白话负责机制与热身。
+- **2× 连错换维破局（Plateau Breaker）**：同一缺口失败 2 次禁止刷同形态第 3 题，强制切入 5 个正交维度之一（慢动作推演 / 找错 / 单变量反例 / 标答对照微填空 / 约束反转），随后挂 `REPAIR:` 留给睡眠巩固。
+- **流畅度 ≠ 存储强度**：课内独立通过只推进 `status`（`stability: unknown`）；跨会话延迟或迁移复用独立通过才升 `stable`，配合 `1d → 3d → 7d → 30d` 自适应间隔与双通道防复习债机制。
 
-`~/.agents/skills/teach` 是轻量版：HTML 为主要单元、强调提取流畅度 vs 存储强度与社区经验。本技能（原名也叫 `teach`，v9 改名 `tutor` 以消除同名冲突）把这两点吸收为 `learning-engine.md` 的 facet/流畅度段落、`RESOURCES-FORMAT.md` 的真实题源要求与 `INTERVIEW-BANK-FORMAT.md` 的题库管线；其余协议以本技能为准。判断一个 workspace 跟哪一版：有 `KNOWLEDGE-STATE/` 或 `WORKSPACE.yaml` 的就是本技能。
+## v9.5 → v10.0 核心进化
 
-## 版本要点
+| 维度 | v9.5.1 | **v10.0** |
+|---|---|---|
+| 技能文件体积 | 20 个 Markdown，~196 KB（单课加载 ~67 KB） | **5 个精简文件，~26 KB（单课仅读 1–2 个，省 ~85% Token）** |
+| 规则一致性 | 存在 4 处跨文件冲突（提示死锁、四段映射等） | **零冲突单一事实源**：`assistance` 与 `source` 解耦，四段映射确定化 |
+| 作答疲劳控制 | 动辄连续多段完整手写，易触发倦怠与弃坑 | **3 档作答系统**（T1 ≤1/课、T2 补全默认、T3 轻检）+ 60%–80% 甜蜜区 |
+| 长期断学回归 | 积压逾期队列形成愧疚墙 | **自动 `RETURN` 模式**（≥14 天）：零愧疚开场、旧债冬眠融冰、首课护栏 |
+| 教学互动前端 | 卡片重阴影、宽表易截断、无填空组件 | **Tufte 静雅排版**、响应式 `.table-wrap`、全新离线 **`.cloze` T2 填空组件** |
+| 工作区校验器 | 规则硬编码、旧工作区追溯报错 | **零依赖 `check-workspace.py`**（Semver 协议、纯 Python 完整 YAML 解析、v9 非追溯兼容） |
 
-- v5：清理引用残留；软化冷启动来源规则；会话收尾清单；`assets/lesson.css` 种子。
-- v6：强制核心问题；生成预检契约；结构门 + 学习证据门；语义校验替代关键词检查。
-- v7：恢复深度讲解、3–6 次练习阶梯、复习开场、`REVIEW-QUEUE.md`。
-- v8：课末 LLM 考官、知识状态校准、自适应间隔复习、旧知识交错复用、延迟考官。
-- v8.1–v8.6.1：消除阶梯/决策/状态漂移；Evidence 协议；真实执行与提示诚实性硬门槛；课件视觉层、主题跟随、打印样式。
-- v9.0：改名 `teach`→`tutor`；RUNBOOK 一页化；对话优先；plan 侧文件；讲解深度/讲解段落；只读实操「可用即必用」；facet 衰减；复习双通道；写入集。
-- **v9.1（本次）**：
-  - **讲解优先**：课型二分（新概念课先讲后测 / 练习复习课先测后讲）；新增「讲解块」7 元素契约（400–800 字、位于任何计分题之前、每段夹案例/对照）；新增 **G2 讲解门**；「不生成文字墙」改写为「不得压缩讲解、也不得写纯理论长篇」。
-  - **反题海**：计分交互只以 `GATES.md` 为准（一个教学块 ≤6，计划时最多先排 5 个），考官 2–3 题、不再一题拆 b/c/d 多轮；RQ 普通项不挤占新概念课；讲不清 / 讲太少按 DIAGNOSTICS 处置。
-  - **面试管线**：新增 `INTERVIEW-BANK-FORMAT.md` 与 `INTERVIEW-BANK.md`；每课末采集 2–4 道真实面试题（来源 URL + 可信度 + 关联 S/facet）；面试线未写「不适用」时，下节课 1 道 60 秒四段口述（结论→原因→边界→例子）；每 3 课一次模拟面；崩题回流 `REPAIR：`；新增 `type: interview` 证据与 `expression` 维度。写「不适用」则不排每课口述和 E-F。
-  - **螺旋复用**：矩阵新增「复用旧知」行；P5 必须嵌入旧能力；旧 KS 的 `used_in` 回写；每 3 课模拟面混合旧新。
-  - **五道门**：四道门扩为结构/讲解/练习/考官/证据五道，判据、落盘产物、不过处置统一到 `GATES.md`；plan 增加 `课型 / teaching_block / 预算 / 门记录 / 复用旧知`。
-  - **记账瘦身**：证据改为一课一文件 `evidence/LNNNN.yaml`（课末一次写，不再每答一题写一次）；`attempts` 降级、`verification_ref` 仅 execution 必填；plan 答案钥匙加「必须点/常见半对/失败模式」。
-  - **交付**：HTML 拆「讲解页（可课前，无答案）」与「复习页（考官后，含真实错误）」；对话优先时讲解块必须在对话里出现。
-  - 迁移：`MIGRATIONS.md` §「从 v9.0 迁移到 v9.1」。
-- **v9.1.1**：不改课型。收口 jobs四审计里的冲突与逃逸：口述 `result` 只以 `EVIDENCE-FORMAT.md` 为准（没追问最高 `partial`）；模拟面固定 5 题，已用-崩「有则必含、没有不阻断」；`decayed` facet 先于今日前置，开场口述考同一条；G2 禁止讲解说死计分题结论；G5 增加六条机判失败（含同题订正不得 `passed`、facet `ok` 必须有独立证据）；官方源不可达时不新增计分题。
-- **v9.1.2**：计分交互只以 `GATES.md` 为唯一定义（一个教学块 ≤6，计划时最多先排 5 个给重试留位，重试不可取消）；其他文件不再另写一套数字。面试线写「不适用」时不排每课口述和 E-F。新增只读机判 `scripts/check-gates.py`。
-- **v9.5.1**：纯精简，不改行为。SKILL 规则 31–38 并为 3 条提要（唯一定义仍在 `GATES.md`），「课程模式」与「/teach 关系」改为指针；`lesson-design.md` §13 与 `RUNBOOK.md` §9 只留门之外的检查项；迁移清单移到 `MIGRATIONS.md`（protocol 旧时才读），并注明 v9.4 起跳过 v9.1 的「补面试线」；删正文里的「（v9.1）」版本标注；`KNOWLEDGE-STATE-FORMAT.md` 的 `expression` 规则去重。
-- **v9.5**：按真实课堂（mysql L0013/L0014）调教学方式。一课一张主表：讲解与 P1–P4 共用，新题靠改决定性变量而不是换表名，「实例不同」指变量取值组合；真实上下文没用必须写「无：原因」，只写「无」不过 G1；行为类验证连续 2 课不可用时开场提一次搭本地沙箱，拒绝后记进 MISSION 不再提；面试口述每课只一道（默认课末 E-F，R0 旧能力 `decayed` 或上次口述失败时改在开场）；修 §2.1「7 元素缺一不可」与 `micro` 的矛盾。
-- **v9.4.1**：学习者体验口径修正。意图明确（继续/考我/复习等）时开场只说上次达成就执行，不再列选项；面试口述缺段的判定统一到 `EVIDENCE-FORMAT.md`（G4 原写 `partial`，与映射冲突）；RUNBOOK/EXAMINER 的考官题量改为按教学深度，超预算压到 1 题；「面试/考核类使命」统一为「面试模式启用」；面试模式不再把所有课升 `deep`，只有本课能力对应 `S-I*` 或并发/锁/生产取舍才升；开胃预测只在 `standard`/`deep`；未启用面试模式不写「距面试线」；第一课「复用旧知」可写「无」。
-- **v9.4**：教学优先于考核。入口路由区分继续/新主题/模糊「开始训练」/轻量/考我/模拟面；没有主题先问一个问题，不出高级考核题。面试模式改为显式启用（默认关；已有 `S-I*` 的旧 workspace 保持开）。教学深度 `micro|standard|deep`；15 分钟分签到与短时新知（允许范围合适的新概念）。计分上限不是配额。按入口按需读文档。
-- **v9.3**：让人愿意回来。`GATES.md` 新增「开场、选择与收尾」唯一定义：先赢后债（开场先说上次达成，债务只是选项之一）、开场 2–3 个带分钟数的选项、真实上下文优先（`MISSION.md` 新增「真实上下文」一节，案例 A / P5 / E1 取学习者自己的代码和表）、不计分开胃预测、15 分钟档（来了就算）、结尾高点（最难题放中间）、成长叙事收尾、不催促。新增 `scripts/install.ps1` / `install.sh`：一键链接到 `~/.agents`、`~/.claude`、`~/.codex` 的 skills 目录，任何 agent 可用。
-- **v9.2**：把学习者的作答成本当成要管理的资源。`GATES.md` 新增「作答成本与反馈」唯一定义：一次一题、题面过线行（判分只按它）、机制题短句过线（四段只用于面试口述）、对的立刻记过、同一缺口只 1 次新变式且重试前先 ≤200 字补救、追问当轮完成、开场不泄题、收尾第一句是达成项、学习者喊停不记负面、规则改版不追溯。G5 新增「系统失误修正」：记账错误改单条 EV（`corrected` 块）并告知一句，不转学习者重测。RUNBOOK 不再携带任何工作区状态。
+## 架构总览
 
-目标不是更大的题库，而是一个「因学习者证据变化而改变后续教学」的学习系统——**并且每节课都真的把东西讲明白。**
+### 5 个按需加载的 Agent 文件
+
+| 文件 | 唯一职责 | 何时加载 |
+|---|---|---|
+| [`SKILL.md`](SKILL.md) | 入口路由、长间隔回归、课型与深度、十条核心铁律、加载索引 | 每次 `/tutor` 调用 |
+| [`TEACHING-ENGINE.md`](TEACHING-ENGINE.md) | 讲解块与防泄题、3 档作答系统、快反馈与费曼检验、2× 换维破局、只读安全与诊断 | 新概念 / 练习课或卡壳时 |
+| [`STATE-AND-MEMORY.md`](STATE-AND-MEMORY.md) | 工作区结构、精简 Schema、无悖论判定、双通道记忆与间隔阶梯、v9 兼容 | 结课写状态、`REVIEW`/`RETURN` 或初始化 |
+| [`INTERVIEW-MODE.md`](INTERVIEW-MODE.md) | 显式面试开关、确定性四段评分标准、题库与采集协议、5 题 `MOCK` | 仅面试模式启用或明确要求模拟面时 |
+| [`HTML-AND-TOOLS.md`](HTML-AND-TOOLS.md) | 自包含静态资产、讲解页/复习页模板、`.cloze` 组件、`RESOURCES`/`GLOSSARY`、校验器 | 生成 HTML、配置探针或运行校验时 |
+
+### 学习工作区结构（按需懒创建）
+
+```text
+learning/<topic>/
+├── WORKSPACE.yaml             # protocol: v10.0, last_ev, last_session
+├── MISSION.md                 # Why + 第一性原理 S1..Sn + 真实上下文 + 环境 + 面试开关
+├── REVIEW-QUEUE.md            # 通道 A 到期队列（活跃项 ≤4，超期自动 hibernating）
+├── NOTES.md                   # 学习偏好 + 未知笔记本（Unknowns）
+├── KNOWLEDGE-STATE/<id>.yaml  # status / stability / facets[] / used_in[] / review_ref
+├── lessons/NNNN-slug.plan.md  # ~25 行课中简报（Agent 侧）
+├── evidence/LNNNN.yaml        # 课末一次批量写入的原始证据与 VER-NNNN 实操记录
+├── learning-records/          # ~10 行课后成长摘要
+└── assets/ & lessons/*.html   # （可选）自包含 Tufte 风格讲解页与复习页
+```
+
+## 工作区校验器
+
+提供零依赖 Python 3.9+ 只读校验脚本（保留 `scripts/check-gates.py` 作为兼容转发入口）：
+
+```bash
+python scripts/check-workspace.py [workspace_root]     # 校验指定或自动发现的 workspace
+python scripts/check-workspace.py --self-test          # 运行全量内置回归测试
+python scripts/check-workspace.py --check-skill        # 校验 skill 自身文档链接与完整性
+python scripts/check-workspace.py --format json        # JSON 输出，便于脚本/CI 集成
+```
+
+现有 v9.x 工作区**无需破坏性迁移**：校验器按 Semver 自动识别旧协议并启用非追溯兼容模式，零误报退出 `0`。
+
+## 理念与致谢
+
+- **Matt Pocock**：持久学习工作区、使命驱动、ZPD、可信一手来源与速查沉淀。
+- **YJango**：例子驱动建模、单变量强对照、及时诚实反馈、分解与迁移。
+- **认知科学与刻意练习**：模式组块（Pattern Chunking）、提取练习（Retrieval Practice）、合意困难（Desirable Difficulties）、提取流畅度 vs 存储强度（Bjork）、费曼输出与换维破局。
+
+完整演进历史见 [`CHANGELOG.md`](CHANGELOG.md)，开源许可见 [`LICENSE`](LICENSE)（MIT）。
