@@ -1,5 +1,5 @@
 /**
- * Light/dark theme toggle for static Teach lesson pages.
+ * Flash-free light/dark theme toggle for static Tutor lesson pages.
  */
 (function () {
   'use strict';
@@ -9,6 +9,7 @@
   var colorScheme = window.matchMedia
     ? window.matchMedia('(prefers-color-scheme: dark)')
     : null;
+  var isEn = /^en\b/i.test(root.getAttribute('lang') || '');
 
   function readPreference() {
     try {
@@ -35,14 +36,23 @@
     return colorScheme && colorScheme.matches ? 'dark' : 'light';
   }
 
+  function themeLabel(theme) {
+    if (isEn) {
+      return theme === 'dark' ? 'Dark' : 'Light';
+    }
+    return theme === 'dark' ? '深色' : '浅色';
+  }
+
   function updateButton(button) {
     var isDark = currentTheme() === 'dark';
-    var targetName = isDark ? '浅色' : '深色';
+    var nextTheme = isDark ? 'light' : 'dark';
+    var targetName = themeLabel(nextTheme);
+    var label = isEn ? 'Switch to ' + targetName + ' mode' : '切换到' + targetName + '模式';
     var icon = button.querySelector('.theme-toggle__icon');
     var text = button.querySelector('.theme-toggle__text');
 
-    button.setAttribute('aria-label', '切换到' + targetName + '模式');
-    button.setAttribute('title', '切换到' + targetName + '模式');
+    button.setAttribute('aria-label', label);
+    button.setAttribute('title', label);
     if (icon) {
       icon.textContent = isDark ? '☀\uFE0E' : '☾';
     }
@@ -54,7 +64,8 @@
   function announce(status, theme) {
     status.textContent = '';
     window.setTimeout(function () {
-      status.textContent = '已切换到' + (theme === 'dark' ? '深色' : '浅色') + '模式';
+      var name = themeLabel(theme);
+      status.textContent = isEn ? 'Switched to ' + name + ' mode' : '已切换到' + name + '模式';
     }, 50);
   }
 
@@ -96,7 +107,6 @@
     });
 
     var followSystemChange = function () {
-      // A manual choice intentionally overrides later system-theme changes.
       if (!root.hasAttribute('data-theme')) {
         updateButton(button);
       }
@@ -114,6 +124,7 @@
     });
   }
 
+  // Flash-free boot: apply stored theme before first paint
   var savedTheme = readPreference();
   if (savedTheme) {
     root.setAttribute('data-theme', savedTheme);
